@@ -2,6 +2,22 @@
 
 Catch missing tests, broken dependency references and cycles before merging a change to a Python agent repository. Runs locally with Git and Python 3.9+ and no third-party Python packages.
 
+## What needs retesting?
+
+Run these commands from your Inspector checkout, pointing at a separate Git repository with tracked Python agents. Stage the changes you want to review first.
+
+```sh
+python3 impact.py /path/to/repo
+python3 impact.py /path/to/repo --base origin/main --summary
+```
+
+If editor depends on formatter and only formatter changes, both appear in the retest list. Remove formatter without updating editor and the check fails with an unknown dependency. Existing issues stay out of the way.
+
+* The default comparison is HEAD versus the index. In CI, fetch the base revision and pass its SHA or the merge base to --base. Unstaged changes are ignored.
+* Each file belongs to its nearest agent folder. Changes outside all agents recommend retesting everyone. Both the old and new dependency graphs count. Declare cross-folder dependencies explicitly. Dynamic imports and undeclared shared modules inside agent folders can be missed.
+* Exit 0 means no new issue labels per agent, 1 means new findings, 2 means a read error or no remaining agents. Removing an unreferenced agent alone does not fail the check unless none remain. Use --require-config to require manifests.
+* Use --summary for counts only. Its new_issues count is the number of affected agents. Full JSON includes names and dependency references. Review before sharing.
+
 ## Try it
 
 Run `python3 demo.py` from this directory. It creates a temporary Git repository, prints a report and dependency graph, checks that removing a tracked README causes a failure, then cleans up.
