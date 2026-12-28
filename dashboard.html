@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Dependency map · AgentOps Inspector</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f8;color:#18293d;font:14px/1.5 system-ui,sans-serif}
+header,main{padding:20px 4vw}header,.row,.tools,.metric{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{background:#10263a;color:white}header strong{font-size:18px}header span{margin-left:auto;color:#acded6}
+button,input{font:inherit;border:1px solid #cbd5df;background:white;color:inherit;padding:8px 13px;border-radius:8px}
+button{cursor:pointer;font-weight:550}button:hover,button[aria-pressed=true]{background:#e3f4ef;color:#075d56}
+header button{background:#25415a;border:0}#load{background:#74ead0;color:#10263a}
+h1{font-size:clamp(24px,3vw,34px);letter-spacing:-1px;margin:0}h2{margin:5px 0;font-size:21px}h3,small{font:600 11px/1.6 system-ui;letter-spacing:1.3px;text-transform:uppercase;color:#53667a}h3{margin:20px 0 6px}
+p{margin:5px 0 12px;color:#54667b}#stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:16px 0}
+.metric,.panel{background:white;border:1px solid #dce3ea;border-radius:13px}
+.metric{padding:12px 18px;justify-content:space-between}.metric b{font-size:24px}
+.panel{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,25%);overflow:hidden}
+.tools{padding:13px;border-bottom:1px solid #e1e7ec;gap:6px}.tools input{width:min(200px,100%)}#minus{margin-left:auto}
+aside{border-left:1px solid #dde5ed;padding:21px;overflow-wrap:anywhere;max-height:630px;overflow:auto}
+aside button{display:block;width:100%;text-align:left;margin:5px 0;font-weight:500}
+#map{height:clamp(410px,56vh,650px);overflow:auto;background:radial-gradient(#d9e4ed 0.8px,transparent 1px) 0 0/16px 16px,#fafcfd}
+svg{display:block}g{cursor:pointer;outline:none}g:hover rect,g:focus rect{stroke:#008d80;stroke-width:3}
+.legend{padding:12px 16px;border-top:1px solid #e1e7ec;color:#526378;font-size:12px;display:flex;gap:14px;flex-wrap:wrap}
+#results{max-height:140px;overflow:auto;padding:0 10px}#results button{margin:4px;overflow-wrap:anywhere;max-width:95%}
+.bad{color:#ac3b24}.good{color:#087965}#error{color:#a0301c}footer{margin-top:15px;color:#53667a;font-size:13px}
+@media(max-width:800px){.panel{display:block}aside{border-top:1px solid #dde5ed;border-left:none}#stats{grid-template-columns:1fr 1fr}.metric{padding:8px}header span{display:none}.tools input{width:100%}}
+</style>
+<header><strong>◈ &nbsp; AgentOps Inspector</strong><span>Offline · No uploads</span><button id="demo">Load demo</button><button id="load">Open JSON report</button><input type="file" hidden id="file" accept=".json,application/json"></header>
+<main>
+<small id="source">Synthetic demo</small>
+<h1>Dependency map</h1>
+<p>Select an agent to trace its dependencies and see which other agents may need retesting.</p>
+<div id="error" role="alert"></div><div id="stats"></div>
+<div class="panel"><section style="min-width:0">
+<div class="tools"><input type="search" id="query" placeholder="Find an agent…" aria-label="Find an agent"><button id="all" aria-pressed="true">All</button><button id="issues" aria-pressed="false">Findings</button><button id="cycles" aria-pressed="false">Cycles</button><button id="minus" aria-label="Zoom out">−</button><button id="plus" aria-label="Zoom in">+</button><button id="fit">Fit</button></div>
+<div id="results"></div><div id="map" tabindex="0" aria-label="Scrollable dependency graph"></div>
+<div class="legend"><span>→ Depends on</span><span class="good">● Dependency</span><span style="color:#6241b6">● Affected caller</span><span class="bad">● Finding or cycle</span></div>
+</section><aside id="detail" aria-live="polite"></aside></div>
+<footer>Use the default JSON output of inspector.py. Reports stay in this tab. Reload to clear. The graph reflects declared dependencies only.</footer>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+function el(tag,text,parent,cls=''){
+ const n=document.createElement(tag);n.textContent=text;n.className=cls;parent.append(n);return n;
+}
+function svg(tag,attrs,parent){
+ const n=document.createElementNS('http://www.w3.org/2000/svg',tag);
+ for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);
+ parent.append(n);return n;
+}
+const sample=Object.fromEntries([
+ ['publish',['editor','layout']],['editor',['review','citations']],['layout',['formatter']],
+ ['review',['archive','style']],['citations',['archive']],['formatter',['style'],['missing tests']],
+ ['style',['formatter']],['archive',[],['missing README']]
+].map(([id,dependencies,issues=[]])=>[id,{dependencies,issues}]));
+function reach(start,links){
+ const seen=new Set(),todo=[start];
+ while(todo.length){const id=todo.pop();if(seen.has(id))continue;seen.add(id);todo.push(...links.get(id))}
+ seen.delete(start);return seen;
+}
+function model(data){
+ const fail=()=>{throw Error('Choose an inspector.py JSON object with 1–300 agents and at most 1,500 dependencies.')};
+ if(!data||typeof data!=='object'||Array.isArray(data))fail();
+ const ids=Object.keys(data),out=new Map(),back=new Map(ids.map(id=>[id,[]])),warnings=new Map();
+ if(!ids.length||ids.length>300)fail();
+ let count=0;
+ for(const id of ids){
+  const row=data[id];
+  if(!id.trim()||!row||![row.dependencies,row.issues].every(a=>Array.isArray(a)&&a.every(s=>typeof s==='string'&&s.trim())))fail();
+  const deps=[...new Set(row.dependencies)],problems=new Set(row.issues);
+  if((count+=deps.length)>1500)fail();
+  out.set(id,deps.filter(d=>back.has(d)));
+  for(const d of deps)if(back.has(d))back.get(d).push(id);else problems.add('unknown dependency: '+d);
+  warnings.set(id,problems);
+ }
+ const paths=new Map(ids.map(id=>[id,reach(id,out)])),cycles=new Set();
+ for(const id of ids)if(out.get(id).some(d=>d===id||paths.get(d).has(id))){
+  cycles.add(id);warnings.get(id).add('dependency cycle');
+ }
+ const levels=new Map();
+ function level(id){
+  if(!levels.has(id)){
+   const next=[...paths.get(id)].filter(d=>!paths.get(d).has(id));
+   levels.set(id,Math.max(0,...next.map(d=>level(d)+1)));
+  }
+  return levels.get(id);
+ }
+ ids.forEach(level);
+ return {ids,out,back,warnings,paths,cycles,levels,count};
+}
+let m,selected,zoom=1,mode='all',width,height;
+function load(data,label){
+ m=model(data);selected=m.ids[0];$('source').textContent=label;$('error').textContent='';
+ $('stats').replaceChildren();
+ for(const [label,value] of [['Agents',m.ids.length],['Declared links',m.count],['With findings',m.ids.filter(i=>m.warnings.get(i).size).length],['In cycles',m.cycles.size]]){
+  const box=el('div','',$('stats'),'metric');el('small',label,box);el('b',value,box);
+ }
+ $('query').value='';filter('all');draw();fit();center();
+}
+function pick(id){selected=id;draw();center()}
+function link(id,parent){el('button',id,parent).onclick=()=>pick(id)}
+function filter(next){
+ mode=next;const q=$('query').value.toLowerCase(),res=$('results');res.replaceChildren();
+ for(const name of ['all','issues','cycles'])$(name).setAttribute('aria-pressed',String(name===mode));
+ if(!q&&mode==='all')return;
+ const matches=m.ids.filter(i=>i.toLowerCase().includes(q)&&(mode==='all'||(mode==='issues'?m.warnings.get(i).size:m.cycles.has(i))));
+ if(!matches.length)el('p','No matching agents',res);
+ matches.forEach(i=>link(i,res));
+}
+function draw(){
+ const {ids,levels,paths,out,back,warnings,cycles}=m,up=reach(selected,back),down=paths.get(selected);
+ const box=$('detail');box.replaceChildren();el('small','Selected agent',box);el('h2',selected,box);
+ const problems=warnings.get(selected);
+ if(!problems.size)el('p','No findings',box,'good');
+ for(const problem of problems)el('p',problem,box,'bad');
+ for(const [label,list] of [['Depends on',out.get(selected)],['Direct callers',back.get(selected)],['Retest including self',[selected,...up]]]){
+  el('h3',label+' · '+list.length,box);
+  if(!list.length)el('p','None',box);
+  list.forEach(i=>link(i,box));
+ }
+ const cols=Math.max(...levels.values())+1,groups=Array.from({length:cols},()=>[]);
+ ids.forEach(i=>groups[cols-1-levels.get(i)].push(i));
+ width=cols*222+36;height=Math.max(360,...groups.map(g=>g.length*110+50));
+ const pos=new Map();
+ groups.forEach((group,c)=>group.forEach((id,r)=>pos.set(id,[30+c*222,height/2+(r-(group.length-1)/2)*110])));
+ const map=$('map');map.replaceChildren();
+ const root=svg('svg',{viewBox:'0 0 '+width+' '+height},map);
+ const defs=svg('defs',{},root);
+ for(const [key,color] of Object.entries({base:'#9cabbc',dep:'#008575',call:'#7656c9',cycle:'#c7432b'})){
+  const marker=svg('marker',{id:key,viewBox:'0 0 10 10',refX:9,refY:5,markerWidth:6,markerHeight:6,orient:'auto-start-reverse'},defs);
+  svg('path',{d:'M0 0L10 5L0 10Z',fill:color},marker);
+  for(const a of ids)for(const b of out.get(a)){
+   const kind=paths.get(b).has(a)||a===b?'cycle':a===selected||down.has(a)?'dep':b===selected||up.has(b)?'call':'base';
+   if(kind!==key)continue;
+   const [x,y]=pos.get(a),[u,v]=pos.get(b),mid=(x+166+u)/2;
+   let d='M'+(x+166)+' '+y+' C'+mid+' '+y+' '+mid+' '+v+' '+(u-2)+' '+v;
+   if(x===u)d=a===b?'M'+(x+70)+' '+(y-30)+'c-30 -38 58 -38 30 0':
+    y<v?'M'+(x+166)+' '+y+'c42 0 42 '+(v-y)+' 0 '+(v-y):'M'+x+' '+y+'c-38 0 -38 '+(v-y)+' 0 '+(v-y);
+   svg('path',{d,fill:'none',stroke:color,'stroke-width':key==='base'?1.4:2.3,'marker-end':'url(#'+key+')'},root);
+  }
+ }
+ for(const id of ids){
+  const [x,y]=pos.get(id),active=id===selected,bad=warnings.get(id).size;
+  const g=svg('g',{transform:'translate('+x+' '+(y-30)+')',tabindex:0,role:'button','aria-label':id,'aria-pressed':active},root);
+  if(active)g.id='current';
+  svg('title',{},g).textContent=id;
+  svg('rect',{width:166,height:60,rx:10,fill:active?'#102e44':down.has(id)?'#dcf7ef':up.has(id)?'#f0ebff':'white',stroke:active?'#102e44':down.has(id)?'#008575':up.has(id)?'#7656c9':'#b7c6d3'},g);
+  svg('text',{x:12,y:24,fill:active?'white':'#142d40','font-size':13,'font-weight':650},g).textContent=id.length>18?'…'+id.slice(-17):id;
+  svg('text',{x:12,y:45,fill:active?'#bee9e2':'#50677b','font-size':11},g).textContent=cycles.has(id)?'Cycle detected':bad?bad+' finding'+(bad===1?'':'s'):out.get(id).length+' direct links';
+  if(bad)svg('circle',{cx:152,cy:41,r:5,fill:'#f05b3e'},g);
+  g.onclick=()=>pick(id);g.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();pick(id);$('current').focus()}};
+ }
+ resize();
+}
+function resize(){const root=$('map').firstChild;root.setAttribute('width',width*zoom);root.setAttribute('height',height*zoom)}
+function center(){const map=$('map'),r=$('current').getBoundingClientRect(),p=map.getBoundingClientRect();map.scrollBy(r.left-p.left+(r.width-p.width)/2,r.top-p.top+(r.height-p.height)/2)}
+function fit(){zoom=Math.min(1.35,$('map').clientWidth/width,$('map').clientHeight/height);resize()}
+$('fit').onclick=fit;
+for(const [key,factor] of [['plus',1.3],['minus',1/1.3]])$(key).onclick=()=>{zoom=Math.min(3,Math.max(.12,zoom*factor));resize();center()};
+for(const key of ['all','issues','cycles'])$(key).onclick=()=>filter(key);
+$('query').oninput=()=>filter(mode);
+$('load').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+ const file=e.target.files[0];if(!file)return;e.target.value='';
+ try{
+  if(file.size>2000000)throw Error('Use a report under 2 MB.');
+  load(JSON.parse(await file.text()),'Local report');
+ }catch(err){$('error').textContent=(err instanceof SyntaxError?'Invalid JSON.':err.message)+' Previous graph retained.'}
+};
+$('demo').onclick=()=>load(sample,'Synthetic demo');
+$('demo').click();
+</script>
+</html>

@@ -2,6 +2,20 @@
 
 Catch missing tests, broken dependency references and cycles before merging a change to a Python agent repository. Runs locally with Git and Python 3.9+ and no third-party Python packages.
 
+## Explore the interactive dependency map
+
+[Download the dashboard](https://raw.githubusercontent.com/jagatheeshpandian-collab/agentops-inspector/main/dashboard.html) or open dashboard.html from a local checkout in a modern browser. The synthetic example works immediately, without an install or a server.
+
+From the Inspector checkout, save a report outside your repository.
+
+```sh
+python3 inspector.py /path/to/repo > "$HOME/agent-report.json"
+```
+
+Choose **Open JSON report** and select that file. Exit code 1 with findings still gives a usable report. Use the default Inspector output, not impact.py or Mermaid. Search for an agent or choose **Cycles** or **Findings** to list matches. Select a node to see direct dependencies, callers and a retest list. Arrows point from caller to dependency. Zoom in and scroll for larger graphs.
+
+Reports can contain private names. Keep them local and delete them after use. The dashboard loads no external assets, sends no requests and does not save reports. Reload to return to the demo. Limits are 2 MB, 300 agents and 1,500 declared links. Missing targets appear in the findings rather than as graph nodes.
+
 ## What needs retesting?
 
 Run these commands from your Inspector checkout, pointing at a separate Git repository with tracked Python agents. Stage the changes you want to review first.
