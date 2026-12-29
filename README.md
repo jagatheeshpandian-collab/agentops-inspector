@@ -2,6 +2,8 @@
 
 Catch missing tests, broken dependency references and cycles before merging a change to a Python agent repository. Runs locally with Git and Python 3.9+ and no third-party Python packages.
 
+**[Try the interactive support lab](https://jagatheeshpandian-collab.github.io/agentops-inspector/tutorial.html)** · Change a delivery policy, trace four affected agents and catch a cycle. Run `python3 support_lab.py` in a fresh checkout to reproduce the results using a disposable synthetic repository.
+
 ## Explore the interactive dependency map
 
 [Download the dashboard](https://raw.githubusercontent.com/jagatheeshpandian-collab/agentops-inspector/main/dashboard.html) or open dashboard.html from a local checkout in a modern browser. The synthetic example works immediately, without an install or a server.

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'">
+<title>One policy change, four agents to retest · AgentOps Inspector</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#183148;background:#f7f9fb;font:17px/1.65 system-ui,sans-serif}
+header{background:#10283d;color:white}nav,main{width:min(820px,92%);margin:auto}nav{display:flex;justify-content:space-between;padding:18px 0;gap:12px;flex-wrap:wrap}
+a{color:#006c61;text-underline-offset:4px}nav a{color:#8cebd8}main{padding:46px 0 70px}
+h1,h2{line-height:1.12;letter-spacing:-.035em}h1{font-size:clamp(36px,6vw,59px);margin:12px 0 20px}h2{margin:42px 0 10px;font-size:29px}
+small{font-weight:700;color:#08756a;letter-spacing:.12em;font-size:12px}p{margin:12px 0 18px}
+figure{margin:28px 0;border:1px solid #cedce1;border-radius:18px;padding:18px;background:white}
+button{padding:10px 14px;border-radius:20px;border:1px solid #bccbd5;color:#183148;background:white;font:600 14px system-ui;cursor:pointer;margin:3px}
+button[aria-pressed=true]{background:#10364b;color:white}button:hover{border-color:#006c61}
+svg{display:block;width:100%;margin:16px 0}rect{fill:#eff4f7;stroke:#abc2cc;stroke-width:1.5}
+text{text-anchor:middle;fill:#153349;font:600 20px system-ui}
+path{fill:none;stroke:#7d93a1;stroke-width:2.5;marker-end:url(#tip)}
+#edge{display:none;stroke-dasharray:6 4}
+[data-mode=stage] .affected rect{fill:#c2f4e3;stroke:#007e66}
+[data-mode=stage] #policy rect{fill:#08665c}
+[data-mode=stage] #policy text{fill:white}
+[data-mode=cycle] .affected rect{fill:#ffe4da;stroke:#bc4822}
+[data-mode=cycle] path{stroke:#bc4822}
+[data-mode=cycle] #edge{display:block}
+figcaption{padding:14px;background:#f1f6f8;border-radius:10px;font-size:16px}
+pre{background:#10283d;color:#cdf4e9;overflow:auto;padding:18px;border-radius:12px;font-size:14px}
+code{font-size:.92em}table{width:100%;border-collapse:collapse;font-size:16px}td,th{border-bottom:1px solid #d1e0e6;text-align:left;padding:10px 6px}
+aside{border-left:4px solid #008676;padding:8px 16px;background:#e5f6f2;margin:24px 0}
+@media(max-width:520px){body{font-size:16px}figure{padding:9px}button{font-size:12px;padding:8px}td,th{font-size:14px}main{padding-top:26px}}
+</style>
+<header><nav><b>◈ AgentOps Inspector</b><a href="./dashboard.html">Open the dashboard ↗</a></nav></header>
+<main>
+<small>PYTHON LAB &nbsp; / &nbsp; TEST IMPACT ANALYSIS</small>
+<h1>One policy change, four agents to retest</h1>
+<p>A parcel is 60 hours late. Yesterday, a support agent would offer a replacement. Today the threshold moves from 48 to 72 hours. You change one line in the policy agent. Which other agents could still give the wrong answer?</p>
+<figure>
+<button aria-pressed="false" data-step="edit">1 · Edit</button>
+<button aria-pressed="true" data-step="stage">2 · Stage</button>
+<button aria-pressed="false" data-step="cycle">3 · Add cycle</button>
+<svg viewBox="0 0 620 268" data-mode="stage" role="img" aria-label="Desk depends on reply and priority. Both depend on policy. Metrics is independent.">
+<defs><marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><polygon points="0 0 6 3 0 6" fill="#647e8a"/></marker></defs>
+<path d="M150 101 L235 51"/><path d="M150 125 L235 175"/>
+<path d="M385 51 L465 101"/><path d="M385 175 L465 125"/>
+<path id="edge" d="M535 140 V242 H80 V140"/>
+<g class="affected">
+<rect x="10" y="86" width="140" height="54" rx="12"/><text x="80" y="120">desk</text>
+<rect x="235" y="24" width="150" height="54" rx="12"/><text x="310" y="58">reply</text>
+<rect x="235" y="148" width="150" height="54" rx="12"/><text x="310" y="182">priority</text>
+<g id="policy"><rect x="465" y="86" width="140" height="54" rx="12"/><text x="535" y="120">policy</text></g>
+</g>
+<rect x="246" y="220" width="128" height="44" rx="12"/><text x="310" y="249">metrics</text>
+</svg>
+<figcaption aria-live="polite">Stage the policy edit. Retest policy, reply, priority and desk. Metrics only counts elapsed days and has no dependency on policy.</figcaption>
+</figure>
+<p>Arrows point from a caller to its dependency. To find affected callers, follow the arrows backwards. Desk appears on two paths and needs testing only once.</p>
+<h2>Run the experiment</h2>
+<p>Use Python 3.9+ and Git. These commands use a fresh checkout. The lab builds a temporary Git repository, runs deterministic Python functions with fictional inputs and removes the temporary repository on exit. No model, API key or customer records are required.</p>
+<pre>git clone https://github.com/jagatheeshpandian-collab/agentops-inspector.git
+cd agentops-inspector
+python3 support_lab.py</pre>
+<p><a href="https://github.com/jagatheeshpandian-collab/agentops-inspector/blob/main/support_lab.py">Read the lab source</a> to see the five implementations and ten assertions. The buttons above replay the expected states, while the script runs the actual checks.</p>
+<h2>Why an empty list can be misleading</h2>
+<p>Each folder has an <code>agent.py</code> and an <code>agent.json</code>. The desk manifest declares its two dependencies explicitly.</p>
+<pre>{"depends_on": ["priority", "reply"]}</pre>
+<p>The default comparison is HEAD against the Git index. Editing <code>policy/agent.py</code> alone gives an empty retest list. The lab stages that file with <code>git add policy/agent.py</code> and runs <code>impact.py</code> again. Here is the relevant part of the result.</p>
+<pre>{
+  "direct": ["policy"],
+  "downstream": ["desk", "priority", "reply"],
+  "retest": ["desk", "policy", "priority", "reply"],
+  "new_issues": {}
+}</pre>
+<h2>Four tests fail. Is the policy wrong?</h2>
+<p>The graph is valid. The old tests still encode the 48-hour rule. For the 60-hour parcel, compare their expectations with the approved change.</p>
+<table><thead><tr><th>Agent</th><th>Old result</th><th>New result</th></tr></thead>
+<tbody><tr><td>policy</td><td>Late</td><td>Within window</td></tr>
+<tr><td>reply</td><td>Offer replacement</td><td>Send tracking update</td></tr>
+<tr><td>priority</td><td>Urgent</td><td>Normal</td></tr>
+<tr><td>desk</td><td>Urgent + replacement</td><td>Normal + tracking</td></tr>
+<tr><td>metrics</td><td>2 whole days</td><td>2 whole days</td></tr></tbody></table>
+<p>Confirm the business rule before changing the assertions. In this scenario the threshold is inclusive. The lab updates the four 60-hour expectations and leaves the 72-hour boundary tests alone. All ten tests now pass.</p>
+<aside>Inspector recommends tests from declared relationships. It cannot infer undeclared imports or judge a business decision. Use your normal full suite before release.</aside>
+<h2>Break the graph on purpose</h2>
+<p>Choose <b>3 · Add cycle</b> above. The lab temporarily declares that policy depends on desk. Now desk needs policy through both reply and priority, while policy needs desk. The command exits with code 1 and flags all four agents. Removing the reverse dependency restores a clean check.</p>
+<h2>Try it in your own checkout</h2>
+<p>From the Inspector folder, replace the example path with a local Git repository that uses this layout. Keep the output private. The summary prints counts only.</p>
+<pre>python3 impact.py /path/to/repo --summary</pre>
+<p>Try a staged change whose effects you already know. Did the suggested scope miss an agent or include too many? <a href="https://github.com/jagatheeshpandian-collab/agentops-inspector/issues/new">Report a minimal fictional example</a> with the expected and actual results. Leave out real names, paths, logs and credentials.</p>
+<p><a href="https://github.com/jagatheeshpandian-collab/agentops-inspector">Explore the source on GitHub ↗</a></p>
+</main>
+<script>
+const notes={
+ edit:'The file changed on disk. The index still matches HEAD, so the retest list is empty.',
+ stage:document.querySelector('figcaption').textContent,
+ cycle:'Policy now points back to desk. Both branches form cycles. Inspector reports four agents and exits with code 1.'
+};
+const controls=document.querySelectorAll('[data-step]');
+for(const button of controls)button.onclick=()=>{
+ const step=button.dataset.step;
+ document.querySelector('svg').dataset.mode=step;
+ document.querySelector('figcaption').textContent=notes[step];
+ for(const item of controls)item.setAttribute('aria-pressed',String(item===button));
+};
+</script></html>
